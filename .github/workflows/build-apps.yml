@@ -47,9 +47,12 @@ jobs:
         shell: bash
         run: |
           EXTRA=""
+          # Empty secrets arrive as empty strings, which electron-builder would treat as a file path.
+          if [ -z "$CSC_LINK" ]; then unset CSC_LINK CSC_KEY_PASSWORD; fi
+          if [ -z "$APPLE_ID" ]; then unset APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; fi
           # No Apple certificate yet? Give the app an "ad-hoc" signature so macOS can open it
           # (people still need System Settings → Privacy & Security → Open Anyway the first time).
-          if [ "$RUNNER_OS" = "macOS" ] && [ -z "$CSC_LINK" ]; then EXTRA="-c.mac.identity=- -c.mac.hardenedRuntime=false"; fi
+          if [ "$RUNNER_OS" = "macOS" ] && [ -z "${CSC_LINK:-}" ]; then EXTRA="-c.mac.identity=- -c.mac.hardenedRuntime=false"; fi
           npx electron-builder ${{ matrix.args }} --publish never $EXTRA
         env:
           # All optional. Leave unset to build unsigned apps.
