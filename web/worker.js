@@ -8,7 +8,7 @@ let collect = null;
 async function fetchWasm(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error('Engine download failed (' + res.status + ')');
-  const total = Number(res.headers.get('content-length')) || WASM_SIZE;
+  const total = WASM_SIZE; // servers often compress the download, so Content-Length isn't the real size
   if (!res.body) return res.arrayBuffer();
   const reader = res.body.getReader();
   const chunks = [];
