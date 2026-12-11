@@ -11,6 +11,8 @@ on:
         default: false
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 
 permissions:
   contents: write
