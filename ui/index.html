@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Converter</title>
+<meta name="claude:search" content="A private audio and video converter powered by ffmpeg that runs on your own device. Drop in files, pick MP4, WebM, MOV, MKV, AVI, GIF, MP3, M4A, WAV, FLAC, OGG or Opus, then set resolution from 4K to 240p, frame rate, H.264 or H.265, rotation, mono, stereo or 5.1 sound, sample rate, bitrate, volume, loudness, trim, and which language audio track or subtitles to keep. A calm studio-console layout with a file queue and a red convert button; also known as a media transcoder or format changer.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical studio tool, calm and exact.
+   IDEA: a console channel strip — input on the left, signal settings, output on the right.
+   PICTURE: the working converter itself: drop bay, queue with level-meter progress, settings strip.
+   COLOUR and TYPE: warm console grey, record red accent, teal support; Archivo 800 / 400.
+   LAYOUT: modest title, two columns (queue | settings) above 900px, stacked below. */
+:root{color-scheme:light dark;--bg:light-dark(#efede7,#131518);--panel:light-dark(#fbfaf7,#1d2025);--ink:light-dark(#1b1d21,#ece9e2);--mute:light-dark(#5d6168,#a2a5ab);--line:light-dark(#d9d5cc,#2d3139);--red:light-dark(#d63d24,#ff6a4f);--teal:light-dark(#21625e,#5fc2b8);--chip:light-dark(#e8e4db,#262a30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.05;margin:0;text-wrap:balance}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3.5vw,48px) max(4vw,16px)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;margin-bottom:22px}
+.top h1{font-size:clamp(32px,4.4vw,46px)}
+.top p{margin:0;color:var(--mute);max-width:60ch}
+#engine{font-size:14px;color:var(--mute);display:flex;align-items:center;gap:8px}
+#engine i{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
+#engine.ready i{background:var(--teal)}#engine.busy i{background:var(--red);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+</style>
+<div class="wrap">
+<header class="top">
+  <div>
+    <h1>Media converter</h1>
+    <p>Change a file's format, size, sound or length. Everything runs on your own device; nothing is uploaded.</p>
+  </div>
+  <div style="display:grid;gap:10px;justify-items:end">
+    <div id="engine"><i></i><span id="engineTxt">Converter engine loads when you add a file (32 MB, once)</span></div>
+    <button class="btn sm" id="installBtn" type="button" hidden>Install as desktop app</button>
+  </div>
+</header>
+
+<style>
+.desk{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.desk{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2.2vw,24px);box-shadow:0 1px 0 rgba(0,0,0,.04),0 10px 30px -18px rgba(0,0,0,.35)}
+#drop{display:grid;place-items:center;text-align:center;gap:6px;min-height:180px;border:2px dashed var(--line);border-radius:12px;padding:24px;cursor:pointer;transition:border-color .15s,background .15s}
+#drop.over{border-color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent)}
+#drop strong{font-size:21px;font-weight:800}
+#drop span{color:var(--mute);font-size:14px}
+#drop svg{width:58px;height:58px}
+.btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--chip);cursor:pointer;font-weight:600}
+.btn:hover{border-color:var(--mute)}
+.btn.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:800;font-size:18px;width:100%;min-height:54px}
+.btn.go:disabled{opacity:.45;cursor:not-allowed}
+.btn.stop{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.btn.ok{background:var(--teal);border-color:var(--teal);color:#fff}
+.qhead{display:flex;justify-content:space-between;align-items:center;margin:20px 0 8px;gap:8px;flex-wrap:wrap}
+.qhead h2{font-size:20px}
+#queue{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.item{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:grid;gap:8px}
+.irow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.iname{font-weight:600;overflow-wrap:anywhere}
+.imeta{font-size:13px;color:var(--mute)}
+.meter{height:10px;border-radius:6px;background:var(--chip);overflow:hidden}
+.meter b{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--teal) 0 6px,transparent 6px 8px);transition:width .3s}
+.item.err .meter b{background:var(--red)}
+.ist{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.item.err .ist{color:var(--red)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.tracks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+@media(max-width:520px){.tracks{grid-template-columns:minmax(0,1fr)}}
+.tracks label{display:grid;gap:3px;font-size:13px;color:var(--mute)}
+.tracks select{min-height:40px;font-size:15px}
+.item video,.item audio,.item img{width:100%;max-height:260px;border-radius:8px}
+.item video{background:#000}
+.empty{color:var(--mute);font-size:15px;padding:6px 2px}
+</style>
+<main class="desk">
+<section class="card" aria-label="Files">
+  <label id="drop" tabindex="0">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="14" width="52" height="38" rx="6" fill="var(--chip)" stroke="var(--mute)" stroke-width="2"/><path d="M18 40c4-10 8-10 12 0s8 10 12 0 6-8 8-6" fill="none" stroke="var(--red)" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="10" r="6" fill="var(--teal)"/><path d="M32 7v6M29 10l3 3 3-3" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+    <strong>Drop audio or video files here</strong>
+    <span>or click to choose — MP4, MOV, MKV, AVI, WebM, MP3, WAV, M4A, FLAC, OGG and more</span>
+    <input id="pick" type="file" accept="audio/*,video/*,.mkv,.avi,.flac,.opus,.wma,.wmv,.m4a,.3gp,.ts,.mts,.m2ts,.vob,.flv" multiple hidden>
+  </label>
+  <div class="qhead">
+    <h2>Queue</h2>
+    <div class="acts"><button class="btn sm" id="clearDone" type="button">Clear finished</button></div>
+  </div>
+  <ul id="queue"></ul>
+  <p class="empty" id="emptyQ">No files yet. Each file shows its audio languages and subtitles once it's added.</p>
+</section>
+
+<style>
+.set{display:grid;gap:16px}
+.set h2{font-size:20px}
+.grp{display:grid;gap:8px}
+.lbl{font-weight:600;font-size:15px}
+.hint{font-size:13px;color:var(--mute);margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:44px;min-width:62px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--chip);cursor:pointer;font-weight:600}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+select,input[type=text]{min-height:44px;border-radius:9px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px;width:100%}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 12px}
+.two label{display:grid;gap:4px;font-size:14px;font-weight:600}
+.chk{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--red);flex:none}
+details.sec{border-top:1px solid var(--line);padding-top:12px}
+details.sec>summary{cursor:pointer;font-weight:800;font-size:17px;min-height:32px;list-style:none;display:flex;justify-content:space-between;align-items:center}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary::after{content:"+";font-size:22px;color:var(--mute)}
+details.sec[open]>summary::after{content:"−"}
+details.sec>summary small{font-weight:400;color:var(--mute);font-size:13px;margin-inline-start:auto;margin-inline-end:10px;text-align:end}
+.secb{display:grid;gap:12px;padding-top:10px}
+input[type=range]{width:100%;accent-color:var(--red);min-height:32px}
+#fmtNote{font-size:14px;color:var(--mute);margin:0}
+.row{display:flex;gap:8px}
+</style>
+<aside class="card set" aria-label="Settings">
+  <h2>Convert to</h2>
+  <div class="grp"><span class="lbl">Video</span><div class="chips" id="vchips"></div></div>
+  <div class="grp"><span class="lbl">Audio only</span><div class="chips" id="achips"></div></div>
+  <p id="fmtNote"></p>
+  <div class="grp"><span class="lbl">Quality</span>
+    <div class="seg" id="qual">
+      <button type="button" class="chip" data-q="small">Smaller</button>
+      <button type="button" class="chip" data-q="mid">Balanced</button>
+      <button type="button" class="chip" data-q="high">Best</button>
+    </div>
+  </div>
+
+  <details class="sec" id="secV" open><summary>Picture <small id="sumV"></small></summary><div class="secb">
+    <div class="two">
+      <label>Resolution<select id="res" data-o>
+        <option value="0">Keep original</option><option value="2160">4K (2160p)</option><option value="1440">1440p</option><option value="1080">1080p Full HD</option><option value="720">720p HD</option><option value="480">480p</option><option value="360">360p</option><option value="240">240p</option>
+      </select></label>
+      <label>Frame rate<select id="fps" data-o>
+        <option value="0">Keep original</option><option>60</option><option>50</option><option>30</option><option>25</option><option>24</option><option>15</option><option>10</option>
+      </select></label>
+      <label id="codecL">Video codec<select id="vcodec" data-o>
+        <option value="h264">H.264 — plays everywhere</option><option value="h265">H.265 / HEVC — smaller, slower</option>
+      </select></label>
+      <label>Rotate or flip<select id="rot" data-o>
+        <option value="">None</option><option value="r90">90° clockwise</option><option value="l90">90° anticlockwise</option><option value="180">180°</option><option value="hf">Mirror left–right</option><option value="vf">Flip upside down</option>
+      </select></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="upscale" data-o> Allow making small videos bigger (upscaling)</label>
+    <label class="chk"><input type="checkbox" id="mute" data-o> Remove sound</label>
+    <p class="hint">Resolution is matched to the short side, so portrait phone videos come out the right size.</p>
+  </div></details>
+
+  <details class="sec" id="secA"><summary>Sound <small id="sumA"></small></summary><div class="secb">
+    <div class="two">
+      <label>Channels<select id="ch" data-o>
+        <option value="0">Keep original</option><option value="1">Mono</option><option value="2">Stereo</option><option value="6">5.1 surround</option>
+      </select></label>
+      <label>Sample rate<select id="ar" data-o>
+        <option value="0">Keep original</option><option value="48000">48 kHz (video)</option><option value="44100">44.1 kHz (CD)</option><option value="32000">32 kHz</option><option value="22050">22 kHz</option>
+      </select></label>
+      <label>Bitrate<select id="abr" data-o>
+        <option value="0">Match quality</option><option>64k</option><option>96k</option><option>128k</option><option>192k</option><option>256k</option><option>320k</option>
+      </select></label>
+      <label>Audio language<select id="alang" data-o></select></label>
+    </div>
+    <div class="grp"><label class="lbl" for="vol">Volume <span id="volV" style="font-weight:400;color:var(--mute)">no change</span></label>
+      <input type="range" id="vol" min="-20" max="20" step="1" value="0" data-o>
+    </div>
+    <label class="chk"><input type="checkbox" id="norm" data-o> Even out loudness (normalise)</label>
+    <label class="chk" id="allAL"><input type="checkbox" id="allA" data-o> Keep every audio track (all languages/dubs)</label>
+    <p class="hint">MP3 and AVI hold two channels at most, so 5.1 is mixed down to stereo for those.</p>
+  </div></details>
+
+  <details class="sec" id="secS"><summary>Subtitles <small id="sumS"></small></summary><div class="secb">
+    <div class="two">
+      <label>Subtitle language<select id="slang" data-o></select></label>
+      <label>How to include<select id="smode" data-o>
+        <option value="track">As a track you can turn on/off</option><option value="burn">Burned into the picture</option>
+      </select></label>
+    </div>
+    <p class="hint" id="subHint">Each file in the queue lets you change its own audio and subtitle choice.</p>
+  </div></details>
+
+  <details class="sec" id="secT"><summary>Trim <small id="sumT"></small></summary><div class="secb">
+    <div class="two">
+      <label>Start<input type="text" id="tStart" inputmode="decimal" placeholder="e.g. 0:15" data-o></label>
+      <label>End<input type="text" id="tEnd" inputmode="decimal" placeholder="e.g. 1:30" data-o></label>
+    </div>
+    <p class="hint">Seconds, minutes:seconds or hours:minutes:seconds. Blank keeps the whole file.</p>
+  </div></details>
+
+  <div class="grp" id="appGrp" hidden><label class="lbl" for="outDir">Save converted files to</label>
+    <div class="row"><input type="text" id="outDir" spellcheck="false"><button class="btn" id="pickDir" type="button" hidden>Choose…</button></div>
+    <label class="chk" id="nextToL" hidden><input type="checkbox" id="nextTo"> Save next to the original file instead</label>
+    <label class="chk" id="autoSaveL"><input type="checkbox" id="autoSave" checked> Save each file automatically when it finishes</label>
+    <p class="hint" id="permNote"></p>
+  </div>
+  <button class="btn go" id="go" type="button" disabled>Convert</button>
+  <p class="hint" id="speedHint">Audio is quick. In the browser, video takes roughly as long as the clip runs, or longer for HD. Keep this window open.</p>
+</aside>
+</main>
+
+<details style="margin-top:20px" class="card"><summary style="cursor:pointer;font-weight:600;min-height:28px">Technical log</summary><pre id="log" style="font-size:12px;max-height:260px;overflow:auto;white-space:pre-wrap;margin:10px 0 0"></pre></details>
+</div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NATIVE = window.nativeFF || null;           // set by the standalone Mac/Windows app
+const SAVEABLE = ['mp4','webm','gif','mp3','m4a']; // types the Claude page viewer can download directly
+
+/* ---------- formats ---------- */
+const Q = {small:{crf:30,vb:'800k',ab:'96k',aq:3,gw:360},mid:{crf:24,vb:'2M',ab:'160k',aq:6,gw:480},high:{crf:19,vb:'5M',ab:'256k',aq:9,gw:640}};
+const F = {
+  mp4:{k:'v',l:'MP4',d:'H.264 or H.265 video with AAC sound. Plays on everything.',ac:'aac',sub:'mov_text',vc:true},
+  webm:{k:'v',l:'WebM',d:'VP8 video with Opus sound. Good for websites.',ac:'libopus',sub:'webvtt'},
+  mov:{k:'v',l:'MOV',d:'QuickTime file for Apple apps and editors.',ac:'aac',sub:'mov_text',vc:true},
+  mkv:{k:'v',l:'MKV',d:'Matroska keeps several languages and subtitles in one file.',ac:'aac',sub:'mkv',vc:true},
+  avi:{k:'v',l:'AVI',d:'MPEG-4 video with MP3 sound, for older players and TVs.',ac:'libmp3lame',sub:null,max2:true},
+  gif:{k:'g',l:'GIF',d:'Silent looping animation. Best for short clips.'},
+  mp3:{k:'a',l:'MP3',d:'Plays everywhere.',ac:'libmp3lame',max2:true},
+  m4a:{k:'a',l:'M4A',d:'AAC sound, as used by Apple devices.',ac:'aac'},
+  wav:{k:'a',l:'WAV',d:'Uncompressed 16-bit sound. Large files; bitrate has no effect.',ac:'pcm_s16le',lossless:true},
+  flac:{k:'a',l:'FLAC',d:'Lossless, about half the size of WAV; bitrate has no effect.',ac:'flac',lossless:true},
+  ogg:{k:'a',l:'OGG',d:'Vorbis sound.',ac:'libvorbis'},
+  opus:{k:'a',l:'Opus',d:'Very efficient for speech and music.',ac:'libopus'}
+};
+const LANGS = [['eng','English'],['spa','Spanish'],['fra','French'],['deu','German'],['ita','Italian'],['por','Portuguese'],['nld','Dutch'],['jpn','Japanese'],['kor','Korean'],['zho','Chinese'],['hin','Hindi'],['ara','Arabic'],['rus','Russian'],['pol','Polish'],['tur','Turkish'],['swe','Swedish'],['nor','Norwegian'],['dan','Danish'],['fin','Finnish'],['ell','Greek'],['heb','Hebrew'],['tha','Thai'],['vie','Vietnamese'],['ind','Indonesian'],['msa','Malay'],['tgl','Filipino'],['ukr','Ukrainian'],['ces','Czech'],['hun','Hungarian'],['ron','Romanian']];
+const ALIAS = {fre:'fra',ger:'deu',chi:'zho',dut:'nld',gre:'ell',cze:'ces',rum:'ron',may:'msa',fil:'tgl',en:'eng',es:'spa',fr:'fra',de:'deu',it:'ita',pt:'por',nl:'nld',ja:'jpn',ko:'kor',zh:'zho',hi:'hin',ar:'ara',ru:'rus',pl:'pol',tr:'tur',sv:'swe',no:'nor',nb:'nor',da:'dan',fi:'fin',el:'ell',he:'heb',th:'tha',vi:'vie',id:'ind',ms:'msa',tl:'tgl',uk:'ukr',cs:'ces',hu:'hun',ro:'ron'};
+const canon = c => ALIAS[c] || c;
+const langName = c => { c = canon(c); const f = LANGS.find(l=>l[0]===c); if (f) return f[1]; if (!c || c==='und') return 'Unknown language'; try { return new Intl.DisplayNames(['en'],{type:'language'}).of(c) || c; } catch(e){ return c.toUpperCase(); } };
+$('#alang').innerHTML = '<option value="">File\'s default track</option>' + LANGS.map(l=>`<option value="${l[0]}">${l[1]}</option>`).join('');
+$('#slang').innerHTML = '<option value="">No subtitles</option><option value="*">File\'s default subtitles</option>' + LANGS.map(l=>`<option value="${l[0]}">${l[1]}</option>`).join('');
+const TEXT_SUBS = ['subrip','srt','ass','ssa','mov_text','webvtt','text','microdvd','subviewer'];
+
+/* ---------- remembered settings ---------- */
+const store = {get(k,d){try{return localStorage.getItem(k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let fmt = F[store.get('cv.fmt','mp4')] ? store.get('cv.fmt','mp4') : 'mp4';
+let qual = Q[store.get('cv.q','mid')] ? store.get('cv.q','mid') : 'mid';
+const OPT_IDS = ['res','fps','vcodec','rot','upscale','mute','ch','ar','abr','alang','vol','norm','allA','slang','smode'];
+try { const saved = JSON.parse(store.get('cv.opts','{}')); for (const id of OPT_IDS) if (id in saved){ const el=$('#'+id); if (el.type==='checkbox') el.checked=!!saved[id]; else el.value=saved[id]; } } catch(e){}
+function opts(){
+  const o = {}; for (const id of OPT_IDS){ const el=$('#'+id); o[id] = el.type==='checkbox' ? el.checked : el.value; }
+  o.vol = Number(o.vol); o.res = Number(o.res); o.ch = Number(o.ch);
+  o.start = parseT($('#tStart').value); o.end = parseT($('#tEnd').value);
+  return o;
+}
+function saveOpts(){ const o=opts(); delete o.start; delete o.end; store.set('cv.opts', JSON.stringify(o)); }
+
+function renderChips(){
+  const chip = k => `<button type="button" class="chip" data-f="${k}" aria-pressed="${k===fmt}">${F[k].l}</button>`;
+  const keys = Object.keys(F);
+  $('#vchips').innerHTML = keys.filter(k=>F[k].k!=='a').map(chip).join('');
+  $('#achips').innerHTML = keys.filter(k=>F[k].k==='a').map(chip).join('');
+  for (const b of document.querySelectorAll('#qual .chip')) b.setAttribute('aria-pressed', b.dataset.q===qual);
+  const k = F[fmt].k, o = opts();
+  $('#secV').hidden = k==='a'; $('#secS').hidden = k!=='v';
+  $('#codecL').hidden = !F[fmt].vc; $('#mute').closest('label').hidden = k==='g';
+  $('#allAL').hidden = k!=='v' || fmt==='avi';
+  $('#secA').hidden = k==='g';
+  const canSave = mode()!=='page' || SAVEABLE.includes(fmt);
+  $('#fmtNote').textContent = F[fmt].d + (canSave ? '' : ' Saved inside a .zip file here — just open it to get the ' + F[fmt].l + '. The desktop app saves it directly.');
+  // summaries
+  const resTxt = o.res ? (o.res===2160?'4K':o.res+'p') : 'original size';
+  $('#sumV').textContent = [resTxt, o.fps!=='0'?o.fps+' fps':'', F[fmt].vc&&o.vcodec==='h265'?'H.265':'', o.rot?'rotated':'', o.mute?'no sound':''].filter(Boolean).join(' · ');
+  $('#sumA').textContent = [{0:'',1:'mono',2:'stereo',6:'5.1'}[o.ch], o.ar!=='0'?(o.ar/1000)+' kHz':'', o.abr!=='0'?o.abr:'', o.vol?(o.vol>0?'+':'')+o.vol+' dB':'', o.norm?'normalised':'', o.allA&&k==='v'?'all tracks':o.alang?langName(o.alang):''].filter(Boolean).join(' · ') || 'as original';
+  $('#sumS').textContent = !o.slang ? 'none' : (o.slang==='*'?'default':langName(o.slang)) + (o.smode==='burn'?', burned in':'');
+  $('#sumT').textContent = (o.start||o.end) ? `${o.start?fmtTime(o.start):'start'} – ${o.end?fmtTime(o.end):'end'}` : 'whole file';
+  $('#volV').textContent = o.vol ? (o.vol>0?'+':'')+o.vol+' dB' : 'no change';
+  const burnOk = !!NATIVE;
+  const hevc = $('#vcodec').querySelector('[value=h265]');
+  hevc.disabled = !NATIVE; hevc.textContent = NATIVE ? 'H.265 / HEVC — smaller, slower' : 'H.265 / HEVC — desktop app only';
+  if (!NATIVE && $('#vcodec').value==='h265') $('#vcodec').value='h264';
+  $('#smode').querySelector('[value=burn]').disabled = !burnOk;
+  if (!burnOk && $('#smode').value==='burn') $('#smode').value='track';
+  $('#subHint').textContent = burnOk ? 'Burning in works with text subtitles (SRT, ASS, WebVTT). Each file in the queue can change its own choice.'
+    : 'Burning subtitles into the picture needs the desktop app. Each file in the queue can change its own audio and subtitle choice.';
+}
+document.addEventListener('click', e => {
+  const f = e.target.closest('[data-f]'); if (f){ fmt=f.dataset.f; store.set('cv.fmt',fmt); renderChips(); render(); }
+  const q = e.target.closest('[data-q]'); if (q){ qual=q.dataset.q; store.set('cv.q',qual); renderChips(); }
+});
+for (const el of document.querySelectorAll('[data-o]')) el.addEventListener(el.type==='range'||el.type==='text'?'input':'change', () => {
+  saveOpts(); renderChips();
+  if (['alang','slang','allA'].includes(el.id)) { for (const it of items) if (it.probe) pickTracks(it, true); render(); }
+});
+
+/* ---------- log ---------- */
+const logEl = $('#log'); let logBuf = [];
+function log(s){ logBuf.push(s); if (logBuf.length>500) logBuf = logBuf.slice(-400); logEl.textContent = logBuf.join('\n'); logEl.scrollTop = logEl.scrollHeight; }
+
+/* ---------- helpers ---------- */
+const fmtBytes = n => n>1073741824 ? (n/1073741824).toFixed(2)+' GB' : n>1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(n/1024))+' KB';
+const fmtTime = s => { s=Math.max(0,Math.round(s)); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), r=s%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(r).padStart(2,'0'); };
+function parseT(s){ s=String(s).trim(); if(!s) return null; const p=s.split(':').map(Number); if(p.some(isNaN)||p.length>3) return NaN; return p.reduce((a,b)=>a*60+b,0); }
+const toSec = h => { const m=/(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(h); return m ? (+m[1])*3600+(+m[2])*60+(+m[3]) : null; };
+
+/* ---------- engines ---------- */
+let desk = null;                          // Claude desktop-app API, when installed from Claude
+const mode = () => NATIVE ? 'native' : (desk && desk.fs) ? 'claudeApp' : 'page';
+function setEngine(cls, txt){ $('#engine').className = cls; $('#engineTxt').textContent = txt; }
+
+const Web = (() => {
+  let worker = null, loadP = null, seq = 0; const pending = new Map(); let onLine = null;
+  function start(){
+    worker = new Worker(new URL('worker.js', location.href), {type:'module'});
+    worker.onmessage = ({data:m}) => {
+      if (m.t==='dl'){ setEngine('busy', `Loading converter engine… ${(m.got/1048576).toFixed(0)} of ${(m.total/1048576).toFixed(0)} MB`); return; }
+      if (m.t==='log'){ log(m.line); onLine && onLine(m.line); return; }
+      const p = pending.get(m.id); if (p){ pending.delete(m.id); m.ok ? p.res(m) : p.rej(new Error(m.error)); }
+    };
+    worker.onerror = e => { failAll(new Error(e.message || 'Engine crashed')); };
+  }
+  function failAll(err){ for (const p of pending.values()) p.rej(err); pending.clear(); }
+  function call(msg, transfer){ return new Promise((res,rej)=>{ const id=++seq; pending.set(id,{res,rej}); worker.postMessage({...msg,id}, transfer||[]); }); }
+  function load(){
+    if (loadP) return loadP;
+    if (!worker) start();
+    setEngine('busy','Loading converter engine…');
+    loadP = call({t:'load'}).then(()=>{ setEngine('ready','Converter ready'); }, err => { reset(); setEngine('','Engine failed to load: '+err.message); throw err; });
+    return loadP;
+  }
+  function reset(){ if (worker) worker.terminate(); worker=null; loadP=null; }
+  const extOf = it => ((/\.([a-z0-9]{1,5})$/i.exec(it.file.name)||[])[1] || 'bin').toLowerCase();
+  return {
+    load,
+    async probe(it){ await load(); const r = await call({t:'probe', inName:'probe_'+it.id+'.'+extOf(it), data: await it.file.arrayBuffer()}); return r.lines; },
+    inRef: it => 'in_'+it.id+'.'+extOf(it),
+    async run(it, args, outName, lineCb){
+      await load();
+      const data = await it.file.arrayBuffer();
+      onLine = lineCb;
+      try { const r = await call({t:'run', args, inName:'in_'+it.id+'.'+extOf(it), outName, data}, [data]); return new Uint8Array(r.data); }
+      finally { onLine = null; }
+    },
+    cancel(){ failAll(new Error('Cancelled')); reset(); load().catch(()=>{}); },
+    restart(){ reset(); load().catch(()=>{}); }
+  };
+})();
+
+/* ---------- queue ---------- */
+let items = [], nextId = 1, running = false, stopAll = false, current = null;
+
+function addFiles(list){
+  for (const f of list){
+    const it = {id:nextId++, file:f, st:'wait', pct:0, msg:'Reading tracks…', probe:null, aSel:'', sSel:'', userA:false, userS:false};
+    if (NATIVE) it.path = NATIVE.pathFor(f);
+    items.push(it);
+  }
+  render(); probeAll();
+}
+let probing = false;
+async function probeAll(){
+  if (probing) return; probing = true;
+  for (const it of items){
+    if (it.probe || it.probeFailed || it.st==='run') continue;
+    try {
+      const lines = NATIVE ? (await NATIVE.probe(it.path)).split(/\r?\n/) : await Web.probe(it);
+      it.probe = parseProbe(lines); pickTracks(it, false);
+      if (it.st==='wait') it.msg = 'Ready';
+    } catch(e){ it.probeFailed = true; if (it.st==='wait') it.msg = 'Ready (could not read track list)'; }
+    render();
+  }
+  probing = false;
+}
+function parseProbe(lines){
+  const P = {dur:null, v:[], a:[], s:[]}; let last = null;
+  for (const L of lines){
+    let m = /Duration: (\d+:\d+:\d+(?:\.\d+)?)/.exec(L); if (m && P.dur==null) P.dur = toSec(m[1]);
+    m = /Stream #0:(\d+)(?:\[[^\]]*\])?(?:\(([A-Za-z]{2,3})\))?[^:]*: (Video|Audio|Subtitle): ([\w-]+)(.*)$/.exec(L);
+    if (m){
+      const s = {i:+m[1], lang:canon((m[2]||'und').toLowerCase()), codec:m[4].toLowerCase(), def:/\(default\)/.test(L), title:''};
+      if (m[3]==='Video'){ if (/attached pic/.test(L)) { last=null; continue; } const r=/(\d{2,5})x(\d{2,5})/.exec(m[5]); const f=/([\d.]+) fps/.exec(m[5]); s.w=r?+r[1]:0; s.h=r?+r[2]:0; s.fps=f?+f[1]:0; P.v.push(s); }
+      else if (m[3]==='Audio'){ const a=/(\d+) Hz, ([^,]+)/.exec(m[5]); s.rate=a?+a[1]:0; s.layout=a?a[2].trim():''; P.a.push(s); }
+      else { s.text = TEXT_SUBS.includes(s.codec); P.s.push(s); }
+      last = s; continue;
+    }
+    m = /^\s+title\s*:\s*(.+)$/.exec(L); if (m && last && !last.title) last.title = m[1].trim();
+  }
+  return P;
+}
+function pickTracks(it, onlyAuto){
+  const P = it.probe, o = opts();
+  if (!onlyAuto || !it.userA){
+    const want = o.alang ? P.a.find(s=>s.lang===o.alang) : null;
+    it.aSel = o.allA ? 'all' : String((want || P.a.find(s=>s.def) || P.a[0] || {i:''}).i);
+  }
+  if (!onlyAuto || !it.userS){
+    const want = o.slang==='*' ? (P.s.find(s=>s.def) || P.s[0]) : o.slang ? P.s.find(s=>s.lang===o.slang) : null;
+    it.sSel = want ? String(want.i) : '';
+  }
+}
+const trackLabel = s => [langName(s.lang), s.layout ? ({mono:'mono',stereo:'stereo','5.1':'5.1','5.1(side)':'5.1','7.1':'7.1'}[s.layout]||s.layout) : '', s.codec.toUpperCase(), s.title && s.title.toLowerCase()!==langName(s.lang).toLowerCase() ? '“'+s.title+'”' : ''].filter(Boolean).join(' · ');
+
+function tick(it){ const li=document.querySelector(`[data-id="${it.id}"]`); if(!li) return; li.querySelector('.meter b').style.width=it.pct+'%'; li.querySelector('.meter').setAttribute('aria-valuenow',Math.round(it.pct)); li.querySelector('.ist').textContent=it.msg; }
+function render(){
+  const m = mode(), k = F[fmt].k;
+  $('#emptyQ').hidden = items.length>0;
+  $('#queue').innerHTML = items.map(it => {
+    const P = it.probe, v = P && P.v[0];
+    const meta = [fmtBytes(it.file.size), P&&P.dur?fmtTime(P.dur):'', v?`${v.w}×${v.h}`:'', v&&v.fps?Math.round(v.fps*100)/100+' fps':'', P?`${P.a.length} audio`:'', P&&P.s.length?`${P.s.length} subtitle${P.s.length>1?'s':''}`:''].filter(Boolean).join(' · ');
+    let tracks = '';
+    if (P && it.st!=='run' && it.st!=='done' && (P.a.length>1 || (P.s.length && k==='v'))){
+      const aOpts = (P.a.length>1 && k==='v' && fmt!=='avi' ? `<option value="all" ${it.aSel==='all'?'selected':''}>All audio tracks</option>` : '') + P.a.map(s=>`<option value="${s.i}" ${String(s.i)===it.aSel?'selected':''}>${esc(trackLabel(s))}</option>`).join('');
+      const sOpts = `<option value="">No subtitles</option>` + P.s.map(s=>`<option value="${s.i}" ${String(s.i)===it.sSel?'selected':''}>${esc(trackLabel(s))}${s.text?'':' (picture-based)'}</option>`).join('');
+      tracks = `<div class="tracks">${P.a.length>1?`<label>Audio track<select data-atrack="${it.id}">${aOpts}</select></label>`:''}${P.s.length&&k==='v'?`<label>Subtitles<select data-strack="${it.id}">${sOpts}</select></label>`:''}</div>`;
+    }
+    let media = '';
+    if (it.url){ const ok = it.outFmt; media = ok==='gif' ? `<img src="${esc(it.url)}" alt="Converted GIF preview">` : F[ok].k==='a' ? `<audio controls src="${esc(it.url)}"></audio>` : `<video controls playsinline preload="metadata" src="${esc(it.url)}"></video>`; }
+    let acts = '';
+    if (it.st==='run') acts = `<button class="btn sm" data-cancel="${it.id}" type="button">Cancel</button>`;
+    else if (it.st==='done'){
+      if (it.savedPath) acts = `<button class="btn sm" data-show="${it.id}" type="button">Show in folder</button>` + (m==='native'?`<button class="btn sm" data-open="${it.id}" type="button">Open</button>`:'');
+      else acts = `<button class="btn sm ok" data-save="${it.id}" type="button">${m==='page' ? 'Save '+esc(it.outName)+(it.zip?' (.zip)':'') : 'Save to folder'}</button>`;
+    }
+    const again = (it.st==='done'||it.st==='err') ? `<button class="btn sm" data-again="${it.id}" type="button">Convert again</button>` : '';
+    const rm = it.st==='run' ? '' : `<button class="btn sm" data-rm="${it.id}" type="button" aria-label="Remove ${esc(it.file.name)}">Remove</button>`;
+    return `<li class="item ${it.st==='err'?'err':''}" data-id="${it.id}"><div class="irow"><span class="iname">${esc(it.file.name)}</span></div><div class="imeta">${esc(meta)}</div>${tracks}
+      <div class="meter" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(it.pct)}"><b style="width:${it.pct}%"></b></div>
+      <div class="irow"><span class="ist">${esc(it.msg)}</span><span class="acts">${acts}${again}${rm}</span></div>${media}</li>`;
+  }).join('');
+  const n = items.filter(i=>i.st==='wait').length;
+  const go = $('#go');
+  go.classList.toggle('stop', running);
+  go.disabled = !running && !n;
+  go.textContent = running ? 'Stop converting' : `Convert ${n>1?n+' files ':''}to ${F[fmt].l}`;
+}
+document.addEventListener('change', e => {
+  const a = e.target.closest('[data-atrack]'); if (a){ const it=items.find(i=>i.id==a.dataset.atrack); it.aSel=a.value; it.userA=true; }
+  const s = e.target.closest('[data-strack]'); if (s){ const it=items.find(i=>i.id==s.dataset.strack); it.sSel=s.value; it.userS=true; }
+});
+document.addEventListener('click', e => {
+  const t = sel => e.target.closest(sel);
+  const find = el => items.find(i=>i.id==Object.values(el.dataset)[0]);
+  let el;
+  if ((el = t('[data-rm]'))){ const it=find(el); if (it&&it.url&&it.url.startsWith('blob:')) URL.revokeObjectURL(it.url); items=items.filter(i=>i!==it); render(); }
+  if ((el = t('[data-save]'))) save(find(el));
+  if ((el = t('[data-cancel]'))) cancelCurrent();
+  if ((el = t('[data-again]'))){ const it=find(el); it.st='wait'; it.pct=0; it.msg='Ready'; it.url=null; it.blob=null; it.savedPath=null; render(); }
+  if ((el = t('[data-show]'))){ const it=find(el); const p = NATIVE ? NATIVE.showInFolder(it.savedPath) : desk.shell.showItemInFolder(it.savedPath); Promise.resolve(p).catch(err=>{ it.msg='Could not open the folder: '+err.message; render(); }); }
+  if ((el = t('[data-open]'))){ const it=find(el); NATIVE.openPath(it.savedPath); }
+});
+$('#clearDone').addEventListener('click', ()=>{ items=items.filter(i=>{ if(i.st==='done'&&i.url&&i.url.startsWith('blob:')) URL.revokeObjectURL(i.url); return i.st!=='done'; }); render(); });
+
+const drop = $('#drop'), pick = $('#pick');
+drop.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); pick.click(); }});
+pick.addEventListener('change', ()=>{ addFiles(pick.files); pick.value=''; });
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop', e=>addFiles(e.dataTransfer.files));
+window.addEventListener('dragover', e=>e.preventDefault()); window.addEventListener('drop', e=>{ e.preventDefault(); if (!drop.contains(e.target)) addFiles(e.dataTransfer.files); });
+
+/* ---------- building the ffmpeg command ---------- */
+function buildArgs(it, inRef, outRef, f, o, eng){
+  const q = Q[qual], k = F[f].k, P = it.probe, a = ['-hide_banner'];
+  if (Number.isNaN(o.start)||Number.isNaN(o.end)) throw new Error('Trim times should look like 75, 1:15 or 1:02:15');
+  if (o.start!=null && o.end!=null && o.end<=o.start) throw new Error('Trim end must be after the start');
+  if (o.start) a.push('-ss', String(o.start));
+  a.push('-i', inRef);
+  if (o.end!=null) a.push('-t', String(o.end-(o.start||0)));
+  if (P && k!=='a' && !P.v.length) throw new Error('This file has no picture — choose an audio format instead');
+  if (P && k==='a' && !P.a.length) throw new Error('This file has no sound to convert');
+
+  // which streams go in
+  const mute = k==='v' && o.mute;
+  if (k!=='a') a.push('-map', P&&P.v[0] ? '0:'+P.v[0].i : '0:v:0');
+  if (k!=='g' && !mute){
+    if (it.aSel==='all' && k==='v') a.push('-map','0:a?');
+    else a.push('-map', it.aSel!=='' && it.aSel!=='all' ? '0:'+it.aSel : '0:a:0?');
+  }
+  const sub = k==='v' && it.sSel!=='' && P ? P.s.find(s=>String(s.i)===it.sSel) : null;
+  let burn = null;
+  if (sub){
+    if (o.smode==='burn' && eng==='native'){
+      if (!sub.text) throw new Error('Picture-based subtitles can be kept as a track in MKV, but not burned in');
+      burn = {stream: sub.i};
+    } else {
+      if (!F[f].sub) throw new Error(F[f].l+' files cannot carry subtitles — choose MKV or MP4, or pick “No subtitles”');
+      if (F[f].sub!=='mkv' && !sub.text) throw new Error('Picture-based subtitles only fit in MKV files');
+      a.push('-map','0:'+sub.i, '-c:s', F[f].sub==='mkv' ? (sub.codec==='mov_text'?'srt':'copy') : F[f].sub);
+    }
+  }
+  a.push('-map_metadata','0');
+
+  // picture
+  if (k!=='a'){
+    const vf = [];
+    vf.push(...({r90:['transpose=1'], l90:['transpose=2'], '180':['hflip','vflip'], hf:['hflip'], vf:['vflip']}[o.rot] || []));
+    if (burn) vf.push('subtitles=__SUBFILE__');
+    const H = k==='g' ? (o.res || q.gw) : o.res;
+    if (H){
+      if (o.upscale) vf.push(`scale=w='if(gte(iw,ih),-2,${H})':h='if(gte(iw,ih),${H},-2)'`);
+      else vf.push(`scale=w='if(gte(iw,ih),-2,min(${H},iw))':h='if(gte(iw,ih),min(${H},ih),-2)':flags=lanczos`);
+    }
+    if (k==='g'){
+      const fps = Math.min(Number(o.fps)||12, 30);
+      vf.unshift('fps='+fps);
+      a.push('-vf', vf.join(',') + ',split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4', '-loop','0');
+    } else {
+      if (vf.length) a.push('-vf', vf.join(','));
+      if (o.fps!=='0') a.push('-r', o.fps);
+      if (f==='webm') a.push('-c:v','libvpx','-deadline','realtime','-cpu-used','8','-crf','10','-b:v',q.vb);
+      else if (f==='avi') a.push('-c:v','mpeg4','-q:v', qual==='high'?'2':qual==='mid'?'4':'7');
+      else if (o.vcodec==='h265' && eng==='native') a.push('-c:v','libx265','-preset', eng==='native'?'medium':'ultrafast','-crf',String(q.crf+4),'-x265-params','log-level=error','-pix_fmt','yuv420p', ...(f==='mkv'?[]:['-tag:v','hvc1']));
+      else a.push('-c:v','libx264','-preset', eng==='native'?'medium':'veryfast','-crf',String(q.crf),'-pix_fmt','yuv420p');
+    }
+  }
+
+  // sound
+  if (k==='g' || mute) a.push('-an');
+  else {
+    if (k==='a') a.push('-vn');
+    a.push('-c:a', F[f].ac);
+    if (!F[f].lossless){
+      if (f==='ogg' && o.abr==='0') a.push('-q:a', String(q.aq));
+      else a.push('-b:a', o.abr!=='0' ? o.abr : q.ab);
+    }
+    let ch = o.ch;
+    if (F[f].max2){
+      const src = P && (P.a.find(s=>String(s.i)===it.aSel) || P.a[0]);
+      const srcCh = !src ? 2 : src.layout==='mono' ? 1 : src.layout==='stereo' ? 2 : 6;
+      if (ch>2 || (!ch && srcCh>2)) ch = 2;
+    }
+    if (ch) a.push('-ac', String(ch));
+    const af = [];
+    if (o.vol) af.push(`volume=${o.vol}dB`);
+    if (o.norm) af.push('loudnorm=I=-16:TP=-1.5:LRA=11');
+    if (af.length) a.push('-af', af.join(','));
+    let ar = o.ar!=='0' ? o.ar : (o.norm ? '48000' : '');
+    if (F[f].ac==='libopus') ar = '48000';
+    if (ar) a.push('-ar', ar);
+    if (it.aSel==='all' && k==='v' && P && P.a.length) P.a.forEach((s,n)=>{ if (s.lang!=='und') a.push('-metadata:s:a:'+n, 'language='+s.lang); });
+  }
+  if (f==='mp4'||f==='mov'||f==='m4a') a.push('-movflags','+faststart');
+  a.push(outRef);
+  const trimLen = o.end!=null ? o.end-(o.start||0) : (P&&P.dur ? P.dur-(o.start||0) : null);
+  return {args:a, trimLen, burn};
+}
+
+/* ---------- converting ---------- */
+async function outPathFor(it, name){
+  const dir = NATIVE && $('#nextTo').checked ? await NATIVE.dirname(it.path) : ($('#outDir').value.trim() || await NATIVE.defaultDir());
+  await NATIVE.mkdir(dir);
+  const m = /^(.*?)(\.[^.]+)$/.exec(name);
+  let p = await NATIVE.join(dir, name), n = 2;
+  while (await NATIVE.exists(p) || (it.path && p===it.path)) p = await NATIVE.join(dir, `${m[1]} (${n++})${m[2]}`);
+  return p;
+}
+async function convert(it){
+  const f = fmt, o = opts(), eng = mode()==='native' ? 'native' : 'web';
+  const base = it.file.name.replace(/\.[^.]+$/,'') || 'converted';
+  it.st='run'; it.pct=0; it.msg='Starting…'; it.url=null; render();
+  if (!it.probe && !it.probeFailed){ try { const lines = eng==='native' ? (await NATIVE.probe(it.path)).split(/\r?\n/) : await Web.probe(it); it.probe=parseProbe(lines); if (!it.userA&&!it.userS) pickTracks(it,false); } catch(e){ it.probeFailed=true; } }
+  const outName = base+'.'+f;
+  const outRef = eng==='native' ? await outPathFor(it, outName) : 'out_'+it.id+'.'+f;
+  const {args, trimLen, burn} = buildArgs(it, eng==='native' ? it.path : Web.inRef(it), outRef, f, o, eng);
+  let dur = trimLen, t0 = performance.now();
+  const onLine = line => {
+    if (eng==='native') log(line);
+    if (dur==null){ const m=/Duration: (\d+:\d+:\d+(?:\.\d+)?)/.exec(line); if (m) dur=toSec(m[1]); }
+    const m = /time=\s*(\d+:\d+:\d+(?:\.\d+)?)/.exec(line);
+    if (m && dur){ it.pct=Math.min(99,toSec(m[1])/dur*100); const el=(performance.now()-t0)/1000; const left = it.pct>2 ? el*(100-it.pct)/it.pct : null;
+      it.msg = `Converting… ${Math.round(it.pct)}%` + (left!=null ? ` · about ${fmtTime(left)} left` : ''); tick(it);
+      if (eng==='native') NATIVE.setProgress((doneCount + it.pct/100)/batchSize); }
+  };
+  it.msg='Converting…'; render();
+  log('$ ffmpeg '+args.map(x=>/\s/.test(x)?JSON.stringify(x):x).join(' '));
+  current = it;
+  try {
+    it.outFmt=f; it.outName=outName; it.zip = mode()==='page' && !SAVEABLE.includes(f);
+    if (eng==='native'){
+      await NATIVE.run(it.id, args, burn ? {burnInput: it.path, burnStream: burn.stream} : {}, onLine);
+      it.savedPath = outRef; it.url = NATIVE.toFileURL(outRef); it.outName = outRef.split(/[\\/]/).pop();
+      it.msg = `Done in ${fmtTime((performance.now()-t0)/1000)} · saved to ${outRef}`;
+    } else {
+      const out = await Web.run(it, args, outRef, onLine);
+      it.blob = new Blob([out], {type: mime(f)});
+      it.url = URL.createObjectURL(it.blob);
+      it.msg = `Done in ${fmtTime((performance.now()-t0)/1000)} · ${fmtBytes(out.length)}`;
+    }
+    it.st='done'; it.pct=100;
+  } catch(err){
+    const cancelled = /cancel/i.test(err.message);
+    it.st = cancelled ? 'wait' : 'err'; it.pct = cancelled ? 0 : 100;
+    it.msg = cancelled ? 'Cancelled' : 'Could not convert: '+err.message+'. The technical log below has details.';
+    if (eng==='web' && !cancelled) Web.restart();
+  } finally { current = null; render(); }
+}
+const mime = e => ({mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',mkv:'video/x-matroska',avi:'video/x-msvideo',gif:'image/gif',mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',flac:'audio/flac',ogg:'audio/ogg',opus:'audio/ogg'}[e]||'application/octet-stream');
+function cancelCurrent(){ if (!current) return; if (NATIVE) NATIVE.cancel(current.id); else Web.cancel(); }
+
+let doneCount = 0, batchSize = 1;
+$('#go').addEventListener('click', async ()=>{
+  if (running){ stopAll = true; cancelCurrent(); return; }
+  try { buildArgs({probe:null,aSel:'',sSel:''},'a','b',fmt,opts(),'web'); } catch(e){ $('#fmtNote').textContent = e.message; return; }
+  const m = mode();
+  if (m==='claudeApp'){ try { await desk.permissions.request(['full-access','notifications']); } catch(e){} updatePermNote(); }
+  running = true; stopAll = false; render();
+  const todo = items.filter(i=>i.st==='wait'); batchSize = todo.length; doneCount = 0; let ok = 0;
+  for (const it of todo){
+    if (stopAll) break;
+    if (m==='claudeApp') desk.app.dock.setBadge(String(todo.length-doneCount)).catch(()=>{});
+    try { await convert(it); } catch(e){ it.st='err'; it.pct=100; it.msg='Could not convert: '+e.message; render(); }
+    if (it.st==='done'){ ok++; if (m==='claudeApp' && $('#autoSave').checked) await saveToDisk(it); }
+    doneCount++;
+  }
+  running = false; render();
+  if (m==='native'){ NATIVE.setProgress(-1); NATIVE.notify(`Finished converting ${ok} of ${todo.length} file${todo.length===1?'':'s'} to ${F[fmt].l}.`); }
+  if (m==='claudeApp'){
+    desk.app.dock.setBadge('').catch(()=>{});
+    try { if (!document.hasFocus() && await desk.permissions.state('notifications')==='granted') desk.notification.show({body:`Finished converting ${ok} of ${todo.length} file${todo.length===1?'':'s'} to ${F[fmt].l}.`}).catch(()=>{}); } catch(e){}
+  }
+});
+
+/* ---------- saving (browser and Claude app) ---------- */
+const crcT = (()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u){ let c=0xFFFFFFFF; for(let i=0;i<u.length;i++) c=crcT[(c^u[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+async function zipOne(name, blob){
+  const data = new Uint8Array(await blob.arrayBuffer()), nm = new TextEncoder().encode(name), crc = crc32(data), sz = data.length;
+  const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint32(14,crc,true); lh.setUint32(18,sz,true); lh.setUint32(22,sz,true); lh.setUint16(26,nm.length,true);
+  const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true); ch.setUint32(16,crc,true); ch.setUint32(20,sz,true); ch.setUint32(24,sz,true); ch.setUint16(28,nm.length,true);
+  const end = new DataView(new ArrayBuffer(22)); end.setUint32(0,0x06054b50,true); end.setUint16(8,1,true); end.setUint16(10,1,true); end.setUint32(12,46+nm.length,true); end.setUint32(16,30+nm.length+sz,true);
+  return new Blob([lh,nm,data,ch,nm,end],{type:'application/zip'});
+}
+let dlApi; const dlReady = (async()=>{ try { dlApi = !NATIVE && window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch(e){ dlApi=null; } })();
+async function save(it){
+  if (!it || !it.blob) return;
+  if (mode()==='claudeApp') return saveToDisk(it);
+  const blob = it.zip ? await zipOne(it.outName, it.blob) : it.blob;
+  const name = it.zip ? it.outName+'.zip' : it.outName;
+  if (!dlApi && window.claude) await Promise.race([dlReady, new Promise(r=>setTimeout(r,1500))]);
+  if (dlApi){
+    try { await dlApi.save({filename:name, data:blob}); it.msg='Saved '+name; }
+    catch(e){ it.msg = e && e.code==='declined' ? 'Save cancelled' : e && e.code==='rate_limited' ? 'Another save is open — try again in a moment' : 'Could not save here ('+(e&&e.code||'error')+'). Try opening this page in a browser.'; }
+    render(); return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
+}
+function updatePermNote(){
+  if (!desk || !desk.permissions) return;
+  desk.permissions.state('full-access').then(st=>{
+    $('#permNote').textContent = st==='granted' ? 'Files are written straight to this folder, in their real format.'
+      : st==='denied' ? 'File access is off, so files are offered as downloads instead. Turn it on in the app\'s Permissions.'
+      : 'The app will ask once for permission to save files on this computer.';
+  }).catch(()=>{});
+}
+async function saveToDisk(it){
+  let ok = false;
+  try { ok = await desk.permissions.state('full-access')==='granted' || (await desk.permissions.request(['full-access']))['full-access']==='granted'; } catch(e){}
+  if (!ok){ desk = null; $('#appGrp').hidden = true; return save(it); }
+  const dir = ($('#outDir').value.trim() || '~/Downloads/Converted').replace(/[\\/]+$/,'');
+  try {
+    await desk.fs.mkdir(dir, {recursive:true});
+    const m = /^(.*?)(\.[^.]+)$/.exec(it.outName) || [0, it.outName, ''];
+    let path = dir+'/'+it.outName, n = 2;
+    while (await desk.fs.exists(path)) path = `${dir}/${m[1]} (${n++})${m[2]}`;
+    await desk.fs.writeFile(path, new Uint8Array(await it.blob.arrayBuffer()));
+    it.savedPath = path; it.msg = 'Saved to ' + path;
+  } catch(e){ it.msg = 'Could not save: ' + e.message; }
+  render();
+}
+function drawIcon(){
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0,0,0,256); grd.addColorStop(0,'#2a2e35'); grd.addColorStop(1,'#15171b');
+  g.fillStyle = grd; g.beginPath(); g.roundRect(16,16,224,224,52); g.fill();
+  g.lineCap='round'; g.lineJoin='round'; g.lineWidth=16; g.strokeStyle='#5fc2b8'; g.beginPath();
+  for (let x=48;x<=120;x+=2){ const y=128+38*Math.sin((x-48)/72*Math.PI*2); x===48?g.moveTo(x,y):g.lineTo(x,y); } g.stroke();
+  g.strokeStyle='#ff6a4f'; g.fillStyle='#ff6a4f'; g.beginPath(); g.moveTo(136,92); g.lineTo(136,164); g.lineTo(208,128); g.closePath(); g.fill(); g.stroke();
+  return c.toDataURL('image/png');
+}
+
+/* ---------- start-up ---------- */
+const outDir = $('#outDir');
+outDir.addEventListener('change', ()=>store.set('cv.dir', outDir.value.trim()));
+if (NATIVE){
+  $('#appGrp').hidden = false; $('#pickDir').hidden = false; $('#nextToL').hidden = false; $('#autoSaveL').hidden = true;
+  $('#nextTo').checked = store.get('cv.next','0')==='1';
+  $('#nextTo').addEventListener('change', e=>store.set('cv.next', e.target.checked?'1':'0'));
+  $('#speedHint').textContent = 'Uses the full FFmpeg engine at native speed. Converted files go straight into the folder above.';
+  $('#permNote').textContent = '';
+  NATIVE.defaultDir().then(d => { outDir.value = store.get('cv.dir', '') || d; });
+  $('#pickDir').addEventListener('click', async ()=>{ const d = await NATIVE.chooseDir(); if (d){ outDir.value = d; store.set('cv.dir', d); } });
+  NATIVE.version().then(v => setEngine('ready', 'FFmpeg '+v+' · native speed')).catch(()=>setEngine('', 'FFmpeg not found'));
+} else {
+  (async()=>{
+    try { desk = window.claude && window.claude.use ? await window.claude.use('desktop') : null; } catch(e){ desk = null; }
+    if (desk && desk.fs){
+      outDir.value = store.get('cv.dir','~/Downloads/Converted');
+      $('#appGrp').hidden = false; updatePermNote();
+      desk.app.dock.setIcon(drawIcon()).catch(()=>{});
+      desk.window.setOptions({width:1180, height:900, minWidth:420, minHeight:520}).catch(()=>{});
+      renderChips(); render(); return;
+    }
+    const btn = $('#installBtn');
+    const offer = st => {
+      if (st==='opened' || st==='cancelled') return;
+      const open = st==='installed' && desk.install.open;
+      if (open || st==='available'){ btn.hidden=false; btn.textContent = open ? 'Open desktop app' : 'Install as desktop app';
+        btn.onclick = () => desk.install[open?'open':'request']().then(offer, ()=>{}); }
+      else btn.hidden = true;
+    };
+    try { if (desk && desk.install) offer(await desk.install.state()); } catch(e){}
+  })();
+}
+renderChips(); render();
+}
+</script>
+</body>
+</html>

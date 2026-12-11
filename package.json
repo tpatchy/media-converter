@@ -1,0 +1,90 @@
+{
+  "name": "media-converter",
+  "productName": "Media Converter",
+  "version": "1.0.0",
+  "description": "Convert audio and video files on your own computer: formats, resolution, frame rate, channels, languages and subtitles.",
+  "author": "Tim Patch",
+  "license": "GPL-3.0-or-later",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:store": "electron-builder --win appx"
+  },
+  "dependencies": {
+    "ffmpeg-static": "5.3.0"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.timpatch.mediaconverter",
+    "productName": "Media Converter",
+    "copyright": "Copyright \u00a9 2026 Tim Patch",
+    "files": [
+      "main.js",
+      "preload.js",
+      "ui/index.html",
+      "package.json",
+      "node_modules/ffmpeg-static/**"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**"
+    ],
+    "extraResources": [
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.video",
+      "icon": "build/icon.png",
+      "hardenedRuntime": true,
+      "artifactName": "Media-Converter-${version}-mac-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "Media Converter"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Media-Converter-${version}-Windows-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Media Converter"
+    },
+    "appx": {
+      "applicationId": "MediaConverter",
+      "identityName": "SET_FROM_PARTNER_CENTER",
+      "publisher": "CN=SET_FROM_PARTNER_CENTER",
+      "publisherDisplayName": "Tim Patch",
+      "displayName": "Media Converter",
+      "backgroundColor": "#15171b",
+      "languages": [
+        "en-AU",
+        "en-US"
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tpatchy/media-converter.git"
+  },
+  "homepage": "https://github.com/tpatchy/media-converter"
+}
